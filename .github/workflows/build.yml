@@ -1,0 +1,33 @@
+name: Build DragonEggSurvival
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 소스 코드 가져오기
+        uses: actions/checkout@v4
+
+      - name: Java 25 설치
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Gradle 설정
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.1.0'
+
+      - name: 플러그인 빌드
+        run: gradle build
+
+      - name: JAR 파일 저장
+        uses: actions/upload-artifact@v4
+        with:
+          name: DragonEggSurvival-JAR
+          path: build/libs/*.jar
