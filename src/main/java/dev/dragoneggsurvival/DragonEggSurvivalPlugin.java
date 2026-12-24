@@ -388,7 +388,38 @@ public final class DragonEggSurvivalPlugin extends JavaPlugin implements Listene
     public void onBlockExplosion(BlockExplodeEvent event) {
         event.blockList().removeIf(this::isProtectedBeacon);
     }
+private boolean hasOfficialEggInCarriedInventory(Player player) {
+    for (ItemStack item : player.getInventory().getStorageContents()) {
+        if (isOfficialEgg(item)) {
+            return true;
+        }
+    }
 
+    return isOfficialEgg(player.getInventory().getItemInOffHand());
+}
+
+private void denyPortalTravel(Player player, Cancellable event) {
+    if (!hasOfficialEggInCarriedInventory(player)) {
+        return;
+    }
+
+    event.setCancelled(true);
+
+    player.sendMessage(
+            ChatColor.RED
+                    + "공식 드래곤 알을 소지한 동안에는 네더와 엔드로 이동할 수 없습니다!"
+    );
+}
+
+@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+public void onPortalTravel(PlayerPortalEvent event) {
+    denyPortalTravel(event.getPlayer(), event);
+}
+
+@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+public void onEndGatewayTravel(PlayerTeleportEndGatewayEvent event) {
+    denyPortalTravel(event.getPlayer(), event);
+}
     @Override
     public boolean onCommand(
             CommandSender sender,
