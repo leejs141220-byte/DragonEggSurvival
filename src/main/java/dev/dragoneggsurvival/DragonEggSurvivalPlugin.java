@@ -40,7 +40,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
+import org.bukkit.Color;
+import org.bukkit.Particle;
+import org.bukkit.event.player.PlayerMoveEvent;
+import java.util.HashMap;
 @SuppressWarnings("deprecation")
 public final class DragonEggSurvivalPlugin extends JavaPlugin implements Listener {
 
@@ -55,7 +58,18 @@ public final class DragonEggSurvivalPlugin extends JavaPlugin implements Listene
 
     // 보호 비콘 위치: 월드 UUID:x:y:z
     private final List<String> protectedBeacons = new ArrayList<>();
+// 보라색 발자국 위치와 만료 시점
+private final Map<String, Long> footprints = new HashMap<>();
+// 발자국이 향하는 방향 저장
+private final Map<String, Float> footprintDirections = new HashMap<>();
+// 서버가 켜져 있는 동안에만 증가하는 게임 시간
+private long activeTicks = 0L;
 
+// 발자국 유지 시간: 마인크래프트 5일
+private static final long FOOTPRINT_LIFETIME = 5L * 24000L;
+
+// 발자국 최대 저장 개수
+private static final int MAX_FOOTPRINTS = 100000;
     @Override
     public void onEnable() {
         eggKey = new NamespacedKey(this, "official_dragon_egg");
@@ -117,6 +131,15 @@ public final class DragonEggSurvivalPlugin extends JavaPlugin implements Listene
         getConfig().set("egg.y", placedY);
         getConfig().set("egg.z", placedZ);
         getConfig().set("beacons", new ArrayList<>(protectedBeacons));
+        getConfig().set("footprints.activeTicks", activeTicks);
+getConfig().set("footprints.points", null);
+
+for (Map.Entry<String, Long> entry : footprints.entrySet()) {
+    getConfig().set(
+            "footprints.points." + entry.getKey(),
+            entry.getValue()
+    );
+}
         saveConfig();
     }
 
@@ -141,6 +164,21 @@ public final class DragonEggSurvivalPlugin extends JavaPlugin implements Listene
 
         protectedBeacons.clear();
         protectedBeacons.addAll(getConfig().getStringList("beacons"));
+        // 저장된 발자국 기록 불러오기
+activeTicks = getConfig().getLong("footprints.activeTicks", 0L);
+footprints.clear();
+
+var footprintSection =
+        getConfig().getConfigurationSection("footprints.points");
+
+if (footprintSection != null) {
+    for (String key : footprintSection.getKeys(false)) {
+        footprints.put(
+                key,
+                getConfig().getLong("footprints.points." + key)
+        );
+    }
+}
     }
 
     private boolean isOfficialBlock(Block block) {
@@ -419,6 +457,63 @@ public void onPortalTravel(PlayerPortalEvent event) {
 @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 public void onEndGatewayTravel(PlayerTeleportEndGatewayEvent event) {
     denyPortalTravel(event.getPlayer(), event);
+}
+@EventHandler(ignoreCancelled = true)
+public void onOwnerMove(PlayerMoveEvent event) {
+    Player player = event.getPlayer();
+
+    // 공식 알 소유자이며 실제로 알을 소지하고 있는지 확인
+    if (owner == null
+            || !owner.equals(player.getUniqueId())
+            || !hasOfficialEggInCarriedInventory(player)) {
+        return;
+    }
+
+    // 탑승 중에는 발자국 생성 중지
+    if (player.isInsideVehicle()) {
+        return;
+    }
+
+    var from = event.getFrom();
+    var to = event.getTo();
+
+    if (to == null || !from.getWorld().equals(to.getWorld())) {
+        return;
+    }
+
+    double dx = to.getX() - from.getX();
+    double dy = to.getY() - from.getY();
+    double dz = to.getZ() - from.getZ();
+
+    // 실제 이동이 없으면 무시
+    if (dx * dx + dy * dy + dz * dz < 0.0025) {
+        return;
+    }
+
+    // 공중을 포함한 3차원 위치 기록
+    String key = to.getWorld().getUID()
+            + ":" + to.getBlockX()
+            + ":" + to.getBlockY()
+            + ":" + to.getBlockZ();
+
+    if (!footprints.containsKey(key)
+            && footprints.size() >= MAX_FOOTPRINTS) {
+        return;
+    }
+
+    // 게임 시간 5일 후 만료
+    footprints.put(key, activeTicks + FOOTPRINT_LIFETIME);
+
+    // 이동 방향 기록
+    float yaw;
+
+    if (Math.abs(dx) + Math.abs(dz) < 0.001) {
+        yaw = player.getLocation().getYaw();
+    } else {
+        yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+    }
+
+    footprintDirections.put(key, yaw);
 }
     @Override
     public boolean onCommand(
